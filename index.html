@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-Time CSV Export</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f3f6fb;
+        --surface: #ffffff;
+        --text: #1d2433;
+        --muted: #5d6b82;
+        --primary: #0d6efd;
+        --danger: #dc3545;
+        --success: #198754;
+        --border: #dde4ef;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Tahoma, sans-serif;
+        background: radial-gradient(circle at top left, #eef4ff, var(--bg) 55%);
+        color: var(--text);
+      }
+
+      .container {
+        max-width: 860px;
+        margin: 2.5rem auto;
+        padding: 0 1rem;
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        box-shadow: 0 12px 28px rgba(18, 31, 53, 0.06);
+        padding: 1.25rem;
+        margin-bottom: 1rem;
+      }
+
+      h1 {
+        margin-top: 0;
+      }
+
+      .actions {
+        display: flex;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+      }
+
+      button {
+        border: 0;
+        border-radius: 8px;
+        padding: 0.7rem 1rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      #startBtn {
+        background: var(--primary);
+        color: #fff;
+      }
+
+      #cancelBtn {
+        background: var(--danger);
+        color: #fff;
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .progress-wrap {
+        width: 100%;
+        height: 18px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: #e7edf7;
+        margin-top: 0.75rem;
+      }
+
+      .progress-bar {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #0d6efd, #3b82f6);
+        transition: width 0.3s ease;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 0.75rem;
+        margin-top: 1rem;
+      }
+
+      .stat {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.75rem;
+      }
+
+      .label {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+
+      .value {
+        font-size: 1rem;
+        font-weight: 700;
+        margin-top: 0.3rem;
+      }
+
+      #downloadLink {
+        display: none;
+        margin-top: 1rem;
+        color: var(--success);
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      #statusText {
+        margin-top: 0.5rem;
+        color: var(--muted);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        padding: 0.55rem;
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <section class="panel">
+        <h1>CSV Export Dashboard</h1>
+        <p>Start a users export job and track progress in real-time.</p>
+
+        <div class="actions">
+          <button id="startBtn" type="button">Start Export</button>
+          <button id="cancelBtn" type="button" disabled>Cancel Export</button>
+        </div>
+
+        <p id="exportIdText">Export ID: -</p>
+        <p id="statusText">Status: idle</p>
+
+        <div class="progress-wrap">
+          <div id="progressBar" class="progress-bar"></div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="label">Progress</div>
+            <div id="progressValue" class="value">0%</div>
+          </div>
+          <div class="stat">
+            <div class="label">Processed Rows</div>
+            <div id="processedValue" class="value">0</div>
+          </div>
+          <div class="stat">
+            <div class="label">Speed</div>
+            <div id="speedValue" class="value">- rows/s</div>
+          </div>
+          <div class="stat">
+            <div class="label">ETA</div>
+            <div id="etaValue" class="value">-</div>
+          </div>
+        </div>
+
+        <a id="downloadLink">Download CSV</a>
+      </section>
+
+      <section class="panel">
+        <h2>Recent Jobs</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Export ID</th>
+              <th>Status</th>
+              <th>Progress</th>
+              <th>Updated At</th>
+            </tr>
+          </thead>
+          <tbody id="jobsTbody"></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script>
+      const startBtn = document.getElementById("startBtn");
+      const cancelBtn = document.getElementById("cancelBtn");
+      const progressBar = document.getElementById("progressBar");
+      const progressValue = document.getElementById("progressValue");
+      const processedValue = document.getElementById("processedValue");
+      const speedValue = document.getElementById("speedValue");
+      const etaValue = document.getElementById("etaValue");
+      const statusText = document.getElementById("statusText");
+      const exportIdText = document.getElementById("exportIdText");
+      const downloadLink = document.getElementById("downloadLink");
+      const jobsTbody = document.getElementById("jobsTbody");
+
+      let ws = null;
+      let currentExportId = null;
+      let manuallyClosedSocket = false;
+      let lastSample = null;
+
+      function isTerminalStatus(status) {
+        return ["completed", "failed", "cancelled"].includes(status);
+      }
+
+      function formatEta(totalSeconds) {
+        if (typeof totalSeconds !== "number" || Number.isNaN(totalSeconds) || totalSeconds < 0) {
+          return "-";
+        }
+        if (totalSeconds < 60) {
+          return `${totalSeconds}s`;
+        }
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        return `${minutes}m ${seconds}s`;
+      }
+
+      function updateUiFromMessage(message) {
+        const status = message.status || "unknown";
+        const progress = Number(message.progress || 0);
+        const processedRows = Number(message.processedRows || 0);
+        const totalRows = Number(message.totalRows || 0);
+
+        progressBar.style.width = `${Math.max(0, Math.min(progress, 100))}%`;
+        progressValue.textContent = `${progress}%`;
+        processedValue.textContent = totalRows > 0 ? `${processedRows.toLocaleString()} / ${totalRows.toLocaleString()}` : processedRows.toLocaleString();
+        statusText.textContent = `Status: ${status}`;
+
+        let speed = typeof message.speedRowsPerSec === "number" ? message.speedRowsPerSec : null;
+        let eta = typeof message.etaSeconds === "number" ? message.etaSeconds : null;
+
+        if (speed === null && processedRows > 0) {
+          const now = Date.now();
+          if (lastSample) {
+            const deltaRows = processedRows - lastSample.rows;
+            const deltaSec = Math.max((now - lastSample.ts) / 1000, 1);
+            speed = Number((deltaRows / deltaSec).toFixed(2));
+            if (speed > 0 && totalRows > processedRows) {
+              eta = Math.ceil((totalRows - processedRows) / speed);
+            }
+          }
+          lastSample = { rows: processedRows, ts: now };
+        }
+
+        speedValue.textContent = speed !== null ? `${speed.toLocaleString()} rows/s` : "- rows/s";
+        etaValue.textContent = formatEta(eta);
+
+        if (status === "completed") {
+          const href = message.downloadUrl || `/api/exports/${currentExportId}/download`;
+          downloadLink.href = href;
+          downloadLink.style.display = "inline-block";
+        } else {
+          downloadLink.style.display = "none";
+        }
+
+        cancelBtn.disabled = !currentExportId || isTerminalStatus(status);
+        startBtn.disabled = !isTerminalStatus(status) && status !== "idle";
+      }
+
+      function connectWebSocket(exportId) {
+        if (ws) {
+          manuallyClosedSocket = true;
+          ws.close();
+          ws = null;
+        }
+
+        const proto = window.location.protocol === "https:" ? "wss" : "ws";
+        const socketUrl = `${proto}://${window.location.host}/ws/exports/${exportId}`;
+
+        manuallyClosedSocket = false;
+        ws = new WebSocket(socketUrl);
+
+        ws.onopen = () => {
+          statusText.textContent = "Status: connected";
+        };
+
+        ws.onmessage = (event) => {
+          let payload;
+          try {
+            payload = JSON.parse(event.data);
+          } catch (_error) {
+            return;
+          }
+
+          if (payload.type === "error") {
+            statusText.textContent = `Status: error - ${payload.error}`;
+            return;
+          }
+
+          updateUiFromMessage(payload);
+        };
+
+        ws.onclose = () => {
+          ws = null;
+          if (!manuallyClosedSocket && currentExportId) {
+            statusText.textContent = "Status: reconnecting...";
+            setTimeout(() => {
+              if (currentExportId) {
+                connectWebSocket(currentExportId);
+              }
+            }, 1000);
+          }
+        };
+      }
+
+      async function refreshRecentJobs() {
+        try {
+          const response = await fetch("/api/exports");
+          if (!response.ok) {
+            return;
+          }
+          const data = await response.json();
+          const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+
+          jobsTbody.innerHTML = "";
+          for (const job of jobs) {
+            const row = document.createElement("tr");
+            row.innerHTML = `
+              <td>${job.id}</td>
+              <td>${job.status}</td>
+              <td>${job.progress}%</td>
+              <td>${new Date(job.updatedAt).toLocaleString()}</td>
+            `;
+            jobsTbody.appendChild(row);
+          }
+        } catch (_error) {
+          // no-op for dashboard refresh
+        }
+      }
+
+      async function startExport() {
+        startBtn.disabled = true;
+        downloadLink.style.display = "none";
+        lastSample = null;
+
+        try {
+          const response = await fetch("/api/exports", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            }
+          });
+
+          if (!response.ok) {
+            throw new Error("Failed to start export");
+          }
+
+          const data = await response.json();
+          currentExportId = data.exportId;
+          exportIdText.textContent = `Export ID: ${currentExportId}`;
+          cancelBtn.disabled = false;
+          updateUiFromMessage({ status: "queued", progress: 0, processedRows: 0, totalRows: 0 });
+          connectWebSocket(currentExportId);
+          await refreshRecentJobs();
+        } catch (error) {
+          statusText.textContent = `Status: ${error.message}`;
+          startBtn.disabled = false;
+        }
+      }
+
+      function cancelExport() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        ws.send(JSON.stringify({ action: "cancel" }));
+      }
+
+      startBtn.addEventListener("click", () => {
+        void startExport();
+      });
+
+      cancelBtn.addEventListener("click", cancelExport);
+
+      updateUiFromMessage({ status: "idle", progress: 0, processedRows: 0, totalRows: 0 });
+      void refreshRecentJobs();
+      setInterval(() => {
+        void refreshRecentJobs();
+      }, 5000);
+    </script>
+  </body>
+</html>

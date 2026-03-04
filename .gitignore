@@ -1,0 +1,6 @@
+node_modules/
+.env
+tmp_local_*.log
+exports/
+db_data/
+*.log

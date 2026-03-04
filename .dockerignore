@@ -1,0 +1,8 @@
+node_modules
+npm-debug.log
+backend
+.git
+.gitignore
+.env
+exports
+db_data
