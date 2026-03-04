@@ -18,25 +18,25 @@ Production-grade Node.js + Express system for exporting large CSV files in the b
 
 ```text
 project-root/
-├── docker-compose.yml
-├── Dockerfile
-├── .env.example
-├── README.md
-├── index.html
-├── seeds/
-│   └── seed.sql
-└── src/
-    ├── server.js
-    ├── websocket.js
-    ├── db.js
-    ├── redis.js
-    ├── queue.js
-    ├── routes/
-    │   └── exports.js
-    ├── workers/
-    │   └── exportWorker.js
-    └── services/
-        └── exportService.js
+|- docker-compose.yml
+|- Dockerfile
+|- .env.example
+|- README.md
+|- index.html
+|- seeds/
+|  |- seed.sql
+|- src/
+   |- server.js
+   |- websocket.js
+   |- db.js
+   |- redis.js
+   |- queue.js
+   |- routes/
+   |  |- exports.js
+   |- workers/
+   |  |- exportWorker.js
+   |- services/
+      |- exportService.js
 ```
 
 ## What It Does
@@ -84,7 +84,7 @@ If you run Node directly (for example `nodemon server.js` from `src`), make sure
 - Docker `db` and `redis` are running (`docker compose up -d db redis`)
 - Root `.env` exists (`cp .env.example .env`)
 
-The app now resolves `.env` from project root automatically even when launched from `src`.
+The app resolves `.env` from project root automatically even when launched from `src`.
 
 ## API Endpoints
 
